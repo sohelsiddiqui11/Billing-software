@@ -1,13 +1,21 @@
 "use server";
 import { cookies } from "next/headers";
-import { Redis } from '@upstash/redis';
+import { createClient } from "redis";
 
-let redis;
-try {
-  redis = Redis.fromEnv();
-} catch (e) {
-  // Graceful fallback if .env vars are missing
-  redis = null;
+let redisClient = null;
+
+async function getRedis() {
+  if (redisClient) return redisClient;
+  if (!process.env.REDIS_URL) return null;
+  
+  try {
+    redisClient = createClient({ url: process.env.REDIS_URL });
+    await redisClient.connect();
+    return redisClient;
+  } catch (e) {
+    console.error("Redis connection error", e);
+    return null;
+  }
 }
 
 export async function login(email, password) {
@@ -32,26 +40,40 @@ export async function checkAuth() {
 // ─── Database Actions ────────────────────────────────────────────────────────
 export async function getAppData() {
   const isAuth = await checkAuth();
-  if (!isAuth || !redis) return null;
+  if (!isAuth) return null;
+  const redis = await getRedis();
+  if (!redis) return null;
   
-  const co = await redis.get('billing-co-v1');
-  const invoices = await redis.get('billing-invoices-v1');
-  const counter = await redis.get('billing-counter-v1');
-  
-  return { co, invoices, counter };
+  try {
+    const rawCo = await redis.get('billing-co-v1');
+    const rawInv = await redis.get('billing-invoices-v1');
+    const rawCtr = await redis.get('billing-counter-v1');
+    
+    return { 
+      co: rawCo ? JSON.parse(rawCo) : null, 
+      invoices: rawInv ? JSON.parse(rawInv) : null, 
+      counter: rawCtr || null 
+    };
+  } catch(e) { return null; }
 }
 
 export async function saveCompanyData(co) {
   const isAuth = await checkAuth();
-  if (!isAuth || !redis) return false;
-  await redis.set('billing-co-v1', co);
+  if (!isAuth) return false;
+  const redis = await getRedis();
+  if (!redis) return false;
+  
+  await redis.set('billing-co-v1', JSON.stringify(co));
   return true;
 }
 
 export async function saveInvoiceData(invoices, counter) {
   const isAuth = await checkAuth();
-  if (!isAuth || !redis) return false;
-  await redis.set('billing-invoices-v1', invoices);
-  await redis.set('billing-counter-v1', counter);
+  if (!isAuth) return false;
+  const redis = await getRedis();
+  if (!redis) return false;
+  
+  await redis.set('billing-invoices-v1', JSON.stringify(invoices));
+  await redis.set('billing-counter-v1', String(counter));
   return true;
 }
