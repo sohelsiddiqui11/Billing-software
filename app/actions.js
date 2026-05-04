@@ -1,5 +1,14 @@
 "use server";
 import { cookies } from "next/headers";
+import { Redis } from '@upstash/redis';
+
+let redis;
+try {
+  redis = Redis.fromEnv();
+} catch (e) {
+  // Graceful fallback if .env vars are missing
+  redis = null;
+}
 
 export async function login(email, password) {
   if (email === process.env.ADMIN_EMAIL && password === process.env.ADMIN_PASSWORD) {
@@ -18,4 +27,31 @@ export async function logout() {
 export async function checkAuth() {
   const cookieStore = await cookies();
   return cookieStore.get("auth")?.value === "yes";
+}
+
+// ─── Database Actions ────────────────────────────────────────────────────────
+export async function getAppData() {
+  const isAuth = await checkAuth();
+  if (!isAuth || !redis) return null;
+  
+  const co = await redis.get('billing-co-v1');
+  const invoices = await redis.get('billing-invoices-v1');
+  const counter = await redis.get('billing-counter-v1');
+  
+  return { co, invoices, counter };
+}
+
+export async function saveCompanyData(co) {
+  const isAuth = await checkAuth();
+  if (!isAuth || !redis) return false;
+  await redis.set('billing-co-v1', co);
+  return true;
+}
+
+export async function saveInvoiceData(invoices, counter) {
+  const isAuth = await checkAuth();
+  if (!isAuth || !redis) return false;
+  await redis.set('billing-invoices-v1', invoices);
+  await redis.set('billing-counter-v1', counter);
+  return true;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { login, logout, checkAuth } from "./actions";
+import { login, logout, checkAuth, getAppData, saveCompanyData, saveInvoiceData } from "./actions";
 
 const CO_STORE_KEY  = "billing-co-v1";
 const INV_STORE_KEY = "billing-invoices-v1";
@@ -161,23 +161,40 @@ export default function Page() {
   useEffect(() => {
     try {
       if (typeof window === "undefined") return;
-      // Check auth status
-      checkAuth().then(auth => setIsAuth(auth));
+      // Check auth status and load cloud data
+      checkAuth().then(auth => {
+        setIsAuth(auth);
+        if (auth) {
+          getAppData().then(data => {
+            if (data?.co) setCo(c => ({ ...c, ...data.co }));
+            if (data?.invoices && Array.isArray(data.invoices) && data.invoices.length) {
+              setList(data.invoices);
+              setSavedNos(data.invoices.map(b => b.no));
+            }
+            if (data?.counter) {
+              const n = parseInt(data.counter, 10);
+              if (!isNaN(n)) { setCounter(n); setInv(mkBlank(n)); }
+            }
+          });
+        }
+      });
 
-      // Load company settings
+      // Load fast local cache immediately
       const rawCo = localStorage.getItem(CO_STORE_KEY);
       if (rawCo) { const p = JSON.parse(rawCo); if (p) setCo((c) => ({ ...c, ...p })); }
-      // Load saved invoices
       const rawInv = localStorage.getItem(INV_STORE_KEY);
       if (rawInv) { const arr = JSON.parse(rawInv); if (Array.isArray(arr) && arr.length) { setList(arr); setSavedNos(arr.map((b) => b.no)); } }
-      // Load counter
       const rawCtr = localStorage.getItem(CTR_STORE_KEY);
       if (rawCtr) { const n = parseInt(rawCtr, 10); if (!isNaN(n)) { setCounter(n); setInv(mkBlank(n)); } }
     } catch {}
   }, []);
 
   const persistCo = () => {
-    try { localStorage.setItem(CO_STORE_KEY, JSON.stringify(co)); return true; }
+    try { 
+      localStorage.setItem(CO_STORE_KEY, JSON.stringify(co)); 
+      saveCompanyData(co); // async sync to cloud
+      return true; 
+    }
     catch { return false; }
   };
 
@@ -185,6 +202,7 @@ export default function Page() {
     try {
       localStorage.setItem(INV_STORE_KEY, JSON.stringify(newList));
       localStorage.setItem(CTR_STORE_KEY, String(newCounter));
+      saveInvoiceData(newList, newCounter); // async sync to cloud
     } catch {}
   };
 
